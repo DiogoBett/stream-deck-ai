@@ -33,7 +33,9 @@
       "Icon": "assets/copilot",
       "Tooltip": "Shows this month's personal Copilot AI credit usage. Press to refresh; when setup is required, press to open GitHub token settings.",
       "PropertyInspectorPath": "ui/copilot.html",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "States": [
         {
           "Image": "assets/copilot",
@@ -47,7 +49,9 @@
       "Icon": "assets/copilot",
       "Tooltip": "Shows this month's personal Copilot premium request usage. Press to refresh; when setup is required, press to open GitHub token settings.",
       "PropertyInspectorPath": "ui/copilot.html",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "States": [
         {
           "Image": "assets/copilot",
@@ -60,7 +64,9 @@
       "UUID": "io.github.diogo.ai-usage.copilot-reset",
       "Icon": "assets/copilot",
       "Tooltip": "Shows the next monthly Copilot reset date and time. Press to toggle between 24-hour and 12-hour time.",
-      "Controllers": ["Keypad"],
+      "Controllers": [
+        "Keypad"
+      ],
       "States": [
         {
           "Image": "assets/copilot",
