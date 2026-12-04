@@ -67,6 +67,14 @@
 			width: 100%;
 		}
 		button:hover { background: #2ea043; }
+		button.secondary {
+			background: var(--surface);
+			border-color: var(--border);
+			color: var(--foreground);
+			margin-top: 8px;
+		}
+		button.secondary:hover { background: #21262d; }
+		.row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
 		.note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
 		code { background: var(--canvas); border-radius: 4px; color: #79c0ff; padding: 1px 4px; }
 		#status { min-height: 18px; }
@@ -87,43 +95,122 @@
 			<label for="pat">Personal Access Token</label>
 			<input id="pat" type="password" autocomplete="new-password">
 
-			<p class="note">GitHub's personal billing endpoints return usage totals.</p>
+			<label for="planPreset">Plan / Monthly Limits (Optional)</label>
+			<select id="planPreset">
+				<option value="">None (show total used only)</option>
+				<option value="free">Copilot Free (50 requests)</option>
+				<option value="pro">Copilot Pro (300 requests)</option>
+				<option value="pro_plus">Copilot Pro+ (1,500 requests)</option>
+				<option value="custom">Custom limits</option>
+			</select>
+
+			<div class="row">
+				<div>
+					<label for="creditLimit">AI Credits Limit</label>
+					<input id="creditLimit" type="number" min="1" step="1" placeholder="Optional">
+				</div>
+				<div>
+					<label for="premiumRequestLimit">Requests Limit</label>
+					<input id="premiumRequestLimit" type="number" min="1" step="1" placeholder="Optional">
+				</div>
+			</div>
+
+			<p class="note">GitHub's personal billing endpoints return consumed usage. Add monthly limits above to also display percentage and <code>used / limit</code>.</p>
 			<button id="save" type="button">Save Settings</button>
+			<button id="test" type="button" class="secondary">Test Connection</button>
 			<p id="status" class="note" role="status"></p>
 		</section>
 	</main>
 
 	<script>
-		let socket;
-		let pluginContext;
-		let pendingSave;
+		const PLAN_DEFAULTS = {
+			free: { creditLimit: "", premiumRequestLimit: "50" },
+			pro: { creditLimit: "", premiumRequestLimit: "300" },
+			pro_plus: { creditLimit: "", premiumRequestLimit: "1500" },
+		};
 
-		function connectElgatoStreamDeckSocket(port, propertyInspectorUuid, registerEvent, info) {
-			pluginContext = JSON.parse(info).plugin.uuid;
+		let socket;
+		let piUuid;
+		let actionUUID;
+		let nextRequestId = 0;
+		let pendingRequestId;
+		let responseTimeout;
+
+		function connectElgatoStreamDeckSocket(port, propertyInspectorUuid, registerEvent, info, actionInfo) {
+			const currentAction = JSON.parse(actionInfo);
+			piUuid = propertyInspectorUuid;
+			actionUUID = currentAction.action;
 			socket = new WebSocket(`ws://127.0.0.1:${port}`);
 			socket.addEventListener("open", () => {
-				socket.send(JSON.stringify({ event: registerEvent, uuid: propertyInspectorUuid }));
-				socket.send(JSON.stringify({ event: "getGlobalSettings", context: pluginContext }));
+				socket.send(JSON.stringify({ event: registerEvent, uuid: piUuid }));
+				socket.send(JSON.stringify({
+					event: "sendToPlugin",
+					action: actionUUID,
+					context: piUuid,
+					payload: { type: "loadCredentials", requestId: ++nextRequestId }
+				}));
 			});
 			socket.addEventListener("message", (event) => {
 				const message = JSON.parse(event.data);
-				if (message.event === "didReceiveGlobalSettings") {
-					const settings = message.payload.settings || {};
-					if (pendingSave) {
-						const saved = settings.username === pendingSave.username && settings.pat === pendingSave.pat;
-						document.getElementById("status").textContent = saved
-							? "Settings saved. Usage keys are refreshing."
-							: "Could not verify saved settings. Please try again.";
-						pendingSave = undefined;
-					} else {
-						document.getElementById("username").value = settings.username || "";
-						document.getElementById("pat").value = settings.pat || "";
+				if (message.event !== "sendToPropertyInspector") {
+					return;
+				}
+
+				const response = message.payload || {};
+				if (response.type === "credentialsLoaded") {
+					document.getElementById("username").value = response.username || "";
+					document.getElementById("pat").value = response.pat || "";
+					document.getElementById("planPreset").value = response.planPreset || "";
+					document.getElementById("creditLimit").value = response.creditLimit ?? "";
+					document.getElementById("premiumRequestLimit").value = response.premiumRequestLimit ?? "";
+				}
+				if (response.requestId === pendingRequestId) {
+					clearTimeout(responseTimeout);
+					pendingRequestId = undefined;
+					const status = document.getElementById("status");
+					if (response.type === "credentialsSaved") {
+						status.textContent = "Settings saved. Refreshing usage keys...";
+					} else if (response.type === "credentialsSaveFailed") {
+						status.textContent = "Could not save settings. Check the Stream Deck plugin log and try again.";
+					} else if (response.type === "credentialsTested") {
+						status.textContent = "Connection verified! GitHub user billing API responded.";
+					} else if (response.type === "credentialsTestFailed") {
+						status.textContent = response.errorMessage || "Connection test failed.";
 					}
 				}
 			});
 		}
 
-		document.getElementById("save").addEventListener("click", () => {
+		document.getElementById("planPreset").addEventListener("change", (event) => {
+			const preset = event.target.value;
+			if (!preset) {
+				document.getElementById("creditLimit").value = "";
+				document.getElementById("premiumRequestLimit").value = "";
+				return;
+			}
+			const defaults = PLAN_DEFAULTS[preset];
+			if (defaults) {
+				document.getElementById("creditLimit").value = defaults.creditLimit;
+				document.getElementById("premiumRequestLimit").value = defaults.premiumRequestLimit;
+			}
+		});
+
+		for (const inputId of ["creditLimit", "premiumRequestLimit"]) {
+			document.getElementById(inputId).addEventListener("input", () => {
+				document.getElementById("planPreset").value = "custom";
+			});
+		}
+
+		function parseOptionalLimit(elementId) {
+			const raw = document.getElementById(elementId).value.trim();
+			if (!raw) {
+				return null;
+			}
+			const parsed = Number(raw);
+			return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+		}
+
+		function sendPluginRequest(type, extraPayload, pendingText) {
 			const username = document.getElementById("username").value.trim();
 			const pat = document.getElementById("pat").value.trim();
 			const status = document.getElementById("status");
@@ -136,19 +223,49 @@
 				status.textContent = "Stream Deck is not connected yet. Try again.";
 				return;
 			}
-			if (!pluginContext) {
-				status.textContent = "Could not identify the plugin settings context. Reopen this inspector.";
+			if (!piUuid || !actionUUID) {
+				status.textContent = "Could not identify this action. Reopen the property inspector.";
 				return;
 			}
 
-			pendingSave = { username, pat };
-			status.textContent = "Saving Settings...";
+			clearTimeout(responseTimeout);
+			pendingRequestId = ++nextRequestId;
+			const requestId = pendingRequestId;
+			status.textContent = pendingText;
 			socket.send(JSON.stringify({
-				event: "setGlobalSettings",
-				context: pluginContext,
-				payload: { username, pat }
+				event: "sendToPlugin",
+				action: actionUUID,
+				context: piUuid,
+				payload: {
+					type,
+					requestId,
+					username,
+					pat,
+					...extraPayload
+				}
 			}));
-			socket.send(JSON.stringify({ event: "getGlobalSettings", context: pluginContext }));
+			responseTimeout = setTimeout(() => {
+				if (pendingRequestId === requestId) {
+					status.textContent = "The plugin did not respond. Reload it and try again.";
+					pendingRequestId = undefined;
+				}
+			}, 15000);
+		}
+
+		document.getElementById("save").addEventListener("click", () => {
+			sendPluginRequest(
+				"saveCredentials",
+				{
+					planPreset: document.getElementById("planPreset").value,
+					creditLimit: parseOptionalLimit("creditLimit"),
+					premiumRequestLimit: parseOptionalLimit("premiumRequestLimit"),
+				},
+				"Saving Settings..."
+			);
+		});
+
+		document.getElementById("test").addEventListener("click", () => {
+			sendPluginRequest("testCredentials", {}, "Testing GitHub connection...");
 		});
 	</script>
 </body>

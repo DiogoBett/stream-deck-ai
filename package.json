@@ -1,6 +1,6 @@
 {
   "name": "io.github.diogo.ai-usage",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "A Stream Deck plugin for personal GitHub Copilot usage.",

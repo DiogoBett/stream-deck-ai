@@ -33,6 +33,13 @@ test("rejects usage quantities with inconsistent units", () => {
 test("formats the current usage total without an allowance", () => {
 	assert.equal(formatCopilotUsageTitle(375, "Credits"), "Credits\n375 used");
 	assert.equal(formatCopilotUsageTitle(0, "Requests"), "Requests\n0 used");
+	assert.equal(formatCopilotUsageTitle(420, "Credits", 0), "Credits\n420 used");
+	assert.equal(formatCopilotUsageTitle(420, "Credits", Number.NaN), "Credits\n420 used");
+});
+
+test("formats usage with percentage and limit when a valid allowance is configured", () => {
+	assert.equal(formatCopilotUsageTitle(420, "Credits", 2000), "Credits\n21%\n420 / 2,000");
+	assert.equal(formatCopilotUsageTitle(150, "Requests", 300), "Requests\n50%\n150 / 300");
 });
 
 test("requires a nonblank username and token before credentials are configured", () => {

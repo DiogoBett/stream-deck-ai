@@ -14,6 +14,7 @@ import {
 	COPILOT_TIME_FORMATS,
 	COPILOT_TITLE_TEXT,
 	COPILOT_USAGE_METRICS,
+	COPILOT_USAGE_REFRESH_INTERVAL_MS,
 	GITHUB_PAT_SETTINGS_URL,
 	STREAM_DECK_ACTION_UUIDS,
 } from "../constants.ts";
@@ -32,19 +33,30 @@ abstract class CopilotUsageActionBase extends SingletonAction {
 	protected abstract readonly label: string;
 	protected abstract readonly metric: CopilotUsageMetric;
 	private readonly visible = new Map<string, KeyDownEvent["action"]>();
+	private readonly refreshTimer: NodeJS.Timeout;
 
 	constructor() {
 		super();
-		streamDeck.settings.onDidReceiveGlobalSettings<GitHubCredentials>(() => {
-			for (const actionInstance of this.visible.values()) {
-				this.refresh(actionInstance).catch((error: unknown) => {
-					streamDeck.logger.error(
-						COPILOT_ERROR_MESSAGES.couldNotLoadUsage(this.label),
-						error,
-					);
-				});
-			}
+		streamDeck.settings.onDidReceiveGlobalSettings<GitHubCredentials>((ev) => {
+			this.refreshAllVisible(ev.settings);
 		});
+		this.refreshTimer = setInterval(() => {
+			this.refreshAllVisible();
+		}, COPILOT_USAGE_REFRESH_INTERVAL_MS);
+		this.refreshTimer.unref();
+	}
+
+	protected abstract getLimit(credentials: GitHubCredentials): number | undefined;
+
+	public refreshAllVisible(credentialsOverride?: GitHubCredentials): void {
+		for (const actionInstance of this.visible.values()) {
+			this.refresh(actionInstance, credentialsOverride).catch((error: unknown) => {
+				streamDeck.logger.error(
+					COPILOT_ERROR_MESSAGES.couldNotLoadUsage(this.label),
+					error,
+				);
+			});
+		}
 	}
 
 	override async onWillAppear(ev: WillAppearEvent): Promise<void> {
@@ -72,9 +84,14 @@ abstract class CopilotUsageActionBase extends SingletonAction {
 		this.visible.delete(ev.action.id);
 	}
 
-	private async refresh(actionInstance: KeyDownEvent["action"]): Promise<void> {
+	private async refresh(
+		actionInstance: KeyDownEvent["action"],
+		credentialsOverride?: GitHubCredentials,
+	): Promise<void> {
 		try {
-			const credentials = await streamDeck.settings.getGlobalSettings<GitHubCredentials>();
+			const credentials =
+				credentialsOverride ??
+				(await streamDeck.settings.getGlobalSettings<GitHubCredentials>());
 			if (!getConfiguredGitHubCredentials(credentials)) {
 				await actionInstance.setTitle(COPILOT_TITLE_TEXT.SETUP_REQUIRED);
 				return;
@@ -85,7 +102,7 @@ abstract class CopilotUsageActionBase extends SingletonAction {
 			);
 			const used = await fetchPersonalCopilotUsage(credentials, this.metric);
 			await actionInstance.setTitle(
-				formatCopilotUsageTitle(used, this.label),
+				formatCopilotUsageTitle(used, this.label, this.getLimit(credentials)),
 			);
 		} catch (error) {
 			streamDeck.logger.error(COPILOT_ERROR_MESSAGES.couldNotLoadUsage(this.label), error);
@@ -100,42 +117,19 @@ abstract class CopilotUsageActionBase extends SingletonAction {
 export class CopilotCreditsAction extends CopilotUsageActionBase {
 	protected readonly label = COPILOT_ACTION_LABELS.CREDITS;
 	protected readonly metric = COPILOT_USAGE_METRICS.AI_CREDIT;
+
+	protected override getLimit(credentials: GitHubCredentials): number | undefined {
+		return credentials.creditLimit;
+	}
 }
 
 @action({ UUID: STREAM_DECK_ACTION_UUIDS.COPILOT_PREMIUM_REQUESTS })
 export class CopilotPremiumRequestsAction extends CopilotUsageActionBase {
 	protected readonly label = COPILOT_ACTION_LABELS.PREMIUM_REQUESTS;
 	protected readonly metric = COPILOT_USAGE_METRICS.PREMIUM_REQUEST;
-}
 
-@action({ UUID: STREAM_DECK_ACTION_UUIDS.COPILOT_INLINE_SUGGESTIONS })
-export class CopilotInlineSuggestionsAction extends SingletonAction {
-	override async onWillAppear(ev: WillAppearEvent): Promise<void> {
-		if (ev.action.isKey()) {
-			await this.refresh(ev.action);
-		}
-	}
-
-	override async onKeyDown(ev: KeyDownEvent): Promise<void> {
-		if (ev.action.isKey()) {
-			if (await openSetupPageIfRequired((title) => ev.action.setTitle(title))) {
-				return;
-			}
-			await this.refresh(ev.action);
-		}
-	}
-
-	private async refresh(actionInstance: KeyDownEvent["action"]): Promise<void> {
-		try {
-			const credentials = await streamDeck.settings.getGlobalSettings<GitHubCredentials>();
-			const title = getConfiguredGitHubCredentials(credentials)
-				? COPILOT_TITLE_TEXT.INLINE_UNAVAILABLE
-				: COPILOT_TITLE_TEXT.SETUP_REQUIRED;
-			await actionInstance.setTitle(title);
-		} catch (error) {
-			streamDeck.logger.error(COPILOT_ERROR_MESSAGES.COULD_NOT_CHECK_INLINE_CREDENTIALS, error);
-			await actionInstance.setTitle(COPILOT_TITLE_TEXT.INLINE_CHECK_SETUP);
-		}
+	protected override getLimit(credentials: GitHubCredentials): number | undefined {
+		return credentials.premiumRequestLimit;
 	}
 }
 

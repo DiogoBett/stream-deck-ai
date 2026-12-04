@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "io.github.diogo.ai-usage",
   "Name": "AI Usage",
-  "Version": "0.1.0.0",
+  "Version": "1.0.0.0",
   "Author": "DiogoBett",
   "Description": "Personal AI Usage Tracker.",
   "Category": "AI Usage",
@@ -46,20 +46,6 @@
       "UUID": "io.github.diogo.ai-usage.copilot-premium-requests",
       "Icon": "assets/copilot",
       "Tooltip": "Shows this month's personal Copilot premium request usage. Press to refresh; when setup is required, press to open GitHub token settings.",
-      "PropertyInspectorPath": "ui/copilot.html",
-      "Controllers": ["Keypad"],
-      "States": [
-        {
-          "Image": "assets/copilot",
-          "TitleAlignment": "middle"
-        }
-      ]
-    },
-    {
-      "Name": "Copilot Inline Suggestions",
-      "UUID": "io.github.diogo.ai-usage.copilot-inline",
-      "Icon": "assets/copilot",
-      "Tooltip": "Press while setup is required to open GitHub token settings. Personal Copilot endpoints do not report inline suggestion usage.",
       "PropertyInspectorPath": "ui/copilot.html",
       "Controllers": ["Keypad"],
       "States": [

@@ -12,6 +12,9 @@ export type CopilotUsageMetric =
 export type GitHubCredentials = {
 	username?: string;
 	pat?: string;
+	planPreset?: string;
+	creditLimit?: number;
+	premiumRequestLimit?: number;
 };
 
 export type CopilotTimeFormat =
@@ -55,7 +58,12 @@ export function sumCopilotUsage(items: readonly CopilotUsageItem[]): number {
 export function formatCopilotUsageTitle(
 	used: number,
 	label: string,
+	limit?: number,
 ): string {
+	if (isValidCreditLimit(limit)) {
+		const percent = Math.round((used / limit) * 100);
+		return `${label}${COPILOT_TITLE_TEXT.LINE_BREAK}${percent}%${COPILOT_TITLE_TEXT.LINE_BREAK}${formatNumber(used)} / ${formatNumber(limit)}`;
+	}
 	return `${label}${COPILOT_TITLE_TEXT.LINE_BREAK}${formatNumber(used)}${COPILOT_TITLE_TEXT.USED_SUFFIX}`;
 }
 
